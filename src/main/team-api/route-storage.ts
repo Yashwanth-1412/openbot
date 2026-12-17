@@ -44,7 +44,12 @@ export async function routeStorage(
     const { channelId, force } = await readJson(request);
     if (!isString(channelId)) throw new HttpError(400, sourceText("error.team.storageUnsupported"));
     const body = parseGetStorageUsageInput({ scope: "channel", channelId, force });
-    requireVisibleChannel(channels, channelId, canAdministerServer(member.role) ? new Set() : hiddenAgentIds);
+    requireVisibleChannel(
+      channels,
+      channelId,
+      canAdministerServer(member.role) ? new Set() : hiddenAgentIds,
+      member.id,
+    );
     try {
       const usage = await runCauseEffect(storage.usage(body));
       const hiddenMessages = new Set(

@@ -449,7 +449,7 @@ function readableChannels(
 ): TeamSyncChannels | null {
   const channels = sources.channels();
   if (!channels || !viewer.capabilities.has(CHANNEL_CHATS_CAPABILITY) || !channels.store.exists(channelId)) return null;
-  return channelVisible(channels, channelId, channelHiddenAgentIds(viewer)) ? channels : null;
+  return channelVisible(channels, channelId, channelHiddenAgentIds(viewer), viewer.member.id) ? channels : null;
 }
 
 function channelHiddenAgentIds(viewer: TeamSyncViewer): ReadonlySet<string> {

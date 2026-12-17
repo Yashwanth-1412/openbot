@@ -107,6 +107,7 @@ import { CHANNEL_COMPACT_AVAILABILITY_CAPABILITY } from "./channel-compact-avail
 import { CHANNEL_FOLDERS_CAPABILITY } from "./channel-folders-v1";
 import { CHANNEL_ISOLATION_CAPABILITY } from "./channel-isolation-v1";
 import { CHANNEL_PAGE_TASKS_CAPABILITY } from "./channel-page-tasks-v1";
+import { CHANNEL_PEOPLE_CAPABILITY } from "./channel-people-v1";
 import { CHANNEL_PICTURE_CAPABILITY } from "./channel-picture-v1";
 import { CHANNEL_SEEN_SUBTASKS_CAPABILITY } from "./channel-seen-subtasks-v1";
 import { CHANNEL_TASK_STARTS_CAPABILITY } from "./channel-task-starts-v1";
@@ -491,6 +492,7 @@ export {
   CHANNEL_FOLDERS_CAPABILITY,
   CHANNEL_ISOLATION_CAPABILITY,
   CHANNEL_PAGE_TASKS_CAPABILITY,
+  CHANNEL_PEOPLE_CAPABILITY,
   CHANNEL_PICTURE_CAPABILITY,
   CHANNEL_SEEN_SUBTASKS_CAPABILITY,
   CHANNEL_TASK_CANCEL_CAPABILITY,
@@ -1129,6 +1131,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [CUSTOM_PROVIDER_MODEL_SETTINGS_CAPABILITY, V10],
   [WORKFLOWS_CONCURRENCY_CAPABILITY, V10],
   [ROUTINE_CALENDAR_WORKFLOWS_CAPABILITY, V10],
+  [CHANNEL_PEOPLE_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);

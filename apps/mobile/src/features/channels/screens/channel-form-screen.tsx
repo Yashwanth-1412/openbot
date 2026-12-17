@@ -39,6 +39,7 @@ import { currentText, useText } from "@/shared/lib/text";
 import { BookBookmark, CalendarClock, Crown, Pencil, Trash2, Users } from "@/shared/ui/icons";
 import { useChannelAgentPicker } from "../model/channel-agent-picker";
 import { toggleChannelMember } from "../model/channel-draft";
+import { useChannelPersonPicker } from "../model/channel-person-picker";
 import type { MobileChannelStore } from "../model/channel-store";
 
 const AVATAR_SIZE = 112;
@@ -80,6 +81,7 @@ export function ChannelFormScreen({ create = false }: { create?: boolean }) {
       retrySupported={state.canRetryTasks}
       pictureSupported={state.canSetPicture}
       contextActionsSupported={state.canUseContextActions}
+      peopleSupported={state.canManagePeople}
       store={state.store}
     />
   );
@@ -95,6 +97,7 @@ function ChannelForm({
   retrySupported,
   pictureSupported,
   contextActionsSupported,
+  peopleSupported,
   store,
 }: {
   create: boolean;
@@ -106,6 +109,7 @@ function ChannelForm({
   retrySupported: boolean;
   pictureSupported: boolean;
   contextActionsSupported: boolean;
+  peopleSupported: boolean;
   store: MobileChannelStore;
 }) {
   const { t, errorMessage } = useText();
@@ -115,6 +119,10 @@ function ChannelForm({
   const canManageFolders = useMobileWorkspaceSelector((current) => current.canManageChannelFolders(serverId));
   const { theme } = useUniwind();
   const openAgentPicker = useChannelAgentPicker((state) => state.open);
+  const openPersonPicker = useChannelPersonPicker((state) => state.open);
+  const selfId = useMobileWorkspaceSelector(
+    (current) => current.servers.find((server) => server.id === serverId)?.membershipId,
+  );
   const foreground = String(useThemeColor("foreground"));
   const [edits, setEdits] = useState<Partial<ChannelDraft>>({});
   const [saving, setSaving] = useState(false);
@@ -122,13 +130,17 @@ function ChannelForm({
   const { failure, fail, clear } = useSaveFailure();
   const lock = useRef(false);
   const operation = useRef<{ signature: string; id: string } | null>(null);
-  const base = channel ?? EMPTY_DRAFT;
+  const base: ChannelDraft = channel ?? {
+    ...EMPTY_DRAFT,
+    ...(peopleSupported && selfId ? { people: [{ memberId: selfId }] } : peopleSupported ? { people: [] } : {}),
+  };
   const draft: ChannelDraft = {
     name: base.name,
     title: base.title,
     instructions: base.instructions,
     members: base.members,
     leadAgentId: base.leadAgentId,
+    ...(base.people === undefined ? {} : { people: base.people }),
     ...edits,
   };
   if (!draft.members.some((member) => member.agentId === draft.leadAgentId))
@@ -136,7 +148,7 @@ function ChannelForm({
   const [retryEdit, setRetryEdit] = useState<ChannelRetryRule>();
   const rule = retryEdit ?? channel?.retryRule ?? "wait";
   const ruleChanged = retrySupported && rule !== (channel?.retryRule ?? "wait");
-  const draftChanged = (["name", "title", "instructions", "members", "leadAgentId"] as const).some(
+  const draftChanged = (["name", "title", "instructions", "members", "people", "leadAgentId"] as const).some(
     (key) => JSON.stringify(draft[key]) !== JSON.stringify(base[key]),
   );
   const dirty = draftChanged || ruleChanged;
@@ -315,6 +327,40 @@ function ChannelForm({
         </>
       ) : null}
       <SettingsSection>
+        {peopleSupported ? (
+          <SettingsRow
+            leading={<RowIcon icon={Users} />}
+            value={String(draft.people?.length ?? 0)}
+            disabled={disabled}
+            onPress={() => {
+              const members = (draft.people ?? []).map((person) => person.memberId);
+              openPersonPicker({
+                serverId,
+                members,
+                selfId,
+                toggle: (memberId) => {
+                  setEdits((current) => {
+                    const people = current.people ?? draft.people ?? [];
+                    const selected = people.some((person) => person.memberId === memberId);
+                    return {
+                      ...current,
+                      people: selected
+                        ? people.filter((person) => person.memberId !== memberId)
+                        : [...people, { memberId }],
+                    };
+                  });
+                },
+              });
+              router.push(
+                create
+                  ? { pathname: "/add-channel/people" }
+                  : { pathname: "/channel-info/[channelId]/people", params: { channelId, serverId } },
+              );
+            }}
+          >
+            <Typography.Paragraph>{t("mobile.channel.form.people")}</Typography.Paragraph>
+          </SettingsRow>
+        ) : null}
         <SettingsRow
           leading={<RowIcon icon={Users} />}
           value={String(draft.members.length)}

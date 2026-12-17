@@ -1,4 +1,9 @@
-import { agentAccessRank, CHANNEL_CHATS_CAPABILITY, canAdministerServer } from "@openbot/contracts/ipc";
+import {
+  agentAccessRank,
+  CHANNEL_CHATS_CAPABILITY,
+  canAdministerServer,
+  channelVisibleToPeople,
+} from "@openbot/contracts/ipc";
 import { MESSAGE_DELETE_CAPABILITY, MESSAGE_DELETE_ROUTES } from "@openbot/contracts/team-protocol/message-delete-v1";
 import { sourceText } from "@openbot/i18n/source";
 import type { ChannelService } from "../../backend/channel-service";
@@ -34,7 +39,8 @@ export async function routeMessageDelete(
       if (!channels || !capabilities.has(CHANNEL_CHATS_CAPABILITY))
         throw new HttpError(400, sourceText("error.team.channelsUnsupported"));
       const channelId = stringField(body, "channelId");
-      if (!channels.store.exists(channelId)) throw new HttpError(404, sourceText("error.backend.channelNotFound"));
+      if (!channels.store.exists(channelId) || !channelVisibleToPeople(channels.store.get(channelId), member.id))
+        throw new HttpError(404, sourceText("error.backend.channelNotFound"));
       await runMessageDelete(
         channels.deleteMessage(
           { channelId, messageId },

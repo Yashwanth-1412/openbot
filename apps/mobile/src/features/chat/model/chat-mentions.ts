@@ -55,12 +55,7 @@ export function mentionQuery(source: string, cursor: number) {
   return { start, end: cursor, query: query.toLocaleLowerCase(), trigger };
 }
 
-export function insertMention(
-  source: string,
-  range: { start: number; end: number },
-  agent: { id: string; name: string },
-  kind: "agent" | "skill" | "mcp" | "tab" | "thread" = "agent",
-) {
+function replaceMentionRange(source: string, range: { start: number; end: number }, inserted: string) {
   const wireOffset = (position: number) => {
     let offset = position;
     for (const mention of mentionDraft(source).mentions) {
@@ -70,7 +65,20 @@ export function insertMention(
   };
   const before = source.slice(0, wireOffset(range.start));
   const after = source.slice(wireOffset(range.end));
-  return `${before}${serializeChatTagReference(kind, agent.name, agent.id)} ${after}`;
+  return `${before}${inserted} ${after}`;
+}
+
+export function insertMention(
+  source: string,
+  range: { start: number; end: number },
+  agent: { id: string; name: string },
+  kind: "agent" | "skill" | "mcp" | "tab" | "thread" = "agent",
+) {
+  return replaceMentionRange(source, range, serializeChatTagReference(kind, agent.name, agent.id));
+}
+
+export function insertPlainMention(source: string, range: { start: number; end: number }, name: string) {
+  return replaceMentionRange(source, range, `@${name}`);
 }
 
 interface MentionMatcher {

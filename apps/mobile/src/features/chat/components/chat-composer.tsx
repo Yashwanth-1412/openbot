@@ -70,7 +70,13 @@ import {
   Trash2,
   X,
 } from "@/shared/ui/icons";
-import { editMentionDraft, insertMention, mentionDraft, mentionQuery } from "../model/chat-mentions";
+import {
+  editMentionDraft,
+  insertMention,
+  insertPlainMention,
+  mentionDraft,
+  mentionQuery,
+} from "../model/chat-mentions";
 import {
   composerField,
   composerFieldParts,
@@ -129,6 +135,7 @@ export interface ChatComposerProps {
   agentName: string;
   placeholder?: string;
   mentionAgents: MobileAgent[];
+  mentionPeople?: readonly MentionPerson[];
   mentionSkills?: readonly MentionSkill[];
   mentionReferences?: readonly MentionReference[];
   skillPickerVersion?: number;
@@ -168,6 +175,12 @@ export interface ChatComposerProps {
 const NO_FILES: ChatAttachments["items"] = [];
 const NO_SKILLS: readonly MentionSkill[] = [];
 const NO_REFERENCES: readonly MentionReference[] = [];
+const NO_PEOPLE: readonly MentionPerson[] = [];
+
+export interface MentionPerson {
+  id: string;
+  name: string;
+}
 
 export interface MentionSkill {
   kind: "skill" | "mcp";
@@ -202,6 +215,7 @@ export const ChatComposer = memo(function ChatComposer({
   agentName,
   placeholder,
   mentionAgents,
+  mentionPeople = NO_PEOPLE,
   mentionSkills = NO_SKILLS,
   mentionReferences = NO_REFERENCES,
   skillPickerVersion = 0,
@@ -268,6 +282,10 @@ export const ChatComposer = memo(function ChatComposer({
         .slice(0, 8)
     : [];
   const suggestions = query && !skillsOnly ? rankAgentMentions(mentionAgents, query.query).slice(0, 8) : [];
+  const peopleSuggestions =
+    query && !skillsOnly
+      ? mentionPeople.filter((person) => person.name.toLocaleLowerCase().includes(query.query.trim())).slice(0, 8)
+      : [];
   const referenceSuggestions =
     query && !skillsOnly
       ? mentionReferences
@@ -613,7 +631,7 @@ export const ChatComposer = memo(function ChatComposer({
     if (disabled) inputRef.current?.blur();
   }, [disabled]);
 
-  const suggestionCount = suggestions.length + tagSuggestions.length;
+  const suggestionCount = suggestions.length + peopleSuggestions.length + tagSuggestions.length;
   const suggestionsVisible = Boolean((focused || isAndroid) && query && suggestionCount > 0 && !disabled);
   useEffect(() => {
     onSuggestionsVisibleChange?.(suggestionsVisible);
@@ -859,6 +877,33 @@ export const ChatComposer = memo(function ChatComposer({
                 />
                 <Typography.Paragraph numberOfLines={1} className="flex-1">
                   {agent.name}
+                </Typography.Paragraph>
+              </Button>
+            ))}
+            {peopleSuggestions.map((person) => (
+              <Button
+                key={`person:${person.id}`}
+                variant="ghost"
+                className="min-h-12 flex-row justify-start gap-3 rounded-none px-4"
+                accessibilityLabel={t("mobile.chat.composer.mention", { name: person.name })}
+                onPress={() => {
+                  void haptics.selection();
+                  const next = insertPlainMention(latestTextRef.current, query, person.name);
+                  latestTextRef.current = next;
+                  onChangeDraft(next);
+                  const position = query.start + person.name.length + 2;
+                  setCursor(position);
+                  pendingCursor.current = position;
+                  inputRef.current?.focus();
+                }}
+              >
+                <View className="size-7 items-center justify-center rounded-full bg-control">
+                  <Typography type="body-xs" weight="semibold">
+                    @
+                  </Typography>
+                </View>
+                <Typography.Paragraph numberOfLines={1} className="flex-1">
+                  {person.name}
                 </Typography.Paragraph>
               </Button>
             ))}

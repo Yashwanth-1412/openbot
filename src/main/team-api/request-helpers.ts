@@ -35,6 +35,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isBoolean, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { teamProtocolCapabilityLimit } from "@openbot/contracts/team-protocol/capability-limits";
+import { CHANNEL_PEOPLE_CAPABILITY } from "@openbot/contracts/team-protocol/channel-people-v1";
 import {
   CHANNEL_BROWSER_CAPABILITY,
   CHANNEL_ISOLATION_CAPABILITY,
@@ -335,6 +336,7 @@ export async function readJson(request: IncomingMessage): Promise<DynamicRecord>
         channelIsolation: capabilities.has(CHANNEL_ISOLATION_CAPABILITY),
         channelPicture: capabilities.has(CHANNEL_PICTURE_CAPABILITY),
         channelBrowser: capabilities.has(CHANNEL_BROWSER_CAPABILITY),
+        channelPeople: capabilities.has(CHANNEL_PEOPLE_CAPABILITY),
         channelTaskRetry: capabilities.has(CHANNEL_TASK_RETRY_CAPABILITY),
         providerManyAccounts: capabilities.has(PROVIDER_MANY_ACCOUNTS_CAPABILITY),
         providerManyAccountsV2: capabilities.has(PROVIDER_MANY_ACCOUNTS_V2_CAPABILITY),

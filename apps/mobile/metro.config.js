@@ -26,6 +26,7 @@ const bloubAssetFolder = path.join(path.dirname(require.resolve("@norbert_bodzio
 
 const TOPIC_SUBSCRIPTION_SHIM = path.resolve(__dirname, "src/shims/expo-notifications-topic-subscription.ts");
 const EXPO_NOTIFICATIONS_BUILD = path.join("node_modules", "expo-notifications", "build");
+const SECURE_STORE_WEB_SHIM = path.resolve(__dirname, "src/shims/expo-secure-store.web.ts");
 
 const EXPO_CRYPTO_BUILD = path.join("node_modules", "expo-crypto", "build");
 const expoCryptoNativeShims = [
@@ -49,6 +50,9 @@ function expoCryptoNativeShim(originModulePath, moduleName) {
 }
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (platform === "web" && moduleName === "expo-secure-store") {
+    return { filePath: SECURE_STORE_WEB_SHIM, type: "sourceFile" };
+  }
   const shim = nativeModuleShims.get(moduleName);
   if (shim) return { filePath: shim, type: "sourceFile" };
   if (

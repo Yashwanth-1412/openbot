@@ -21,7 +21,7 @@ import { mobileAnalytics } from "@/features/analytics/mobile-analytics";
 import { useBrowserFeature } from "@/features/browser/components/use-browser-feature";
 import { channelRecipient } from "@/features/channels/model/channel-draft";
 import type { ApprovalDecision } from "@/features/chat/components/chat-approval-card";
-import type { MentionReference, MentionSkill } from "@/features/chat/components/chat-composer";
+import type { MentionPerson, MentionReference, MentionSkill } from "@/features/chat/components/chat-composer";
 import { ChatEndPullRing, useChatEndPull } from "@/features/chat/components/chat-end-pull";
 import { ChatGlassIconButton } from "@/features/chat/components/chat-glass-icon-button";
 import { ChatHeader } from "@/features/chat/components/chat-header";
@@ -135,6 +135,7 @@ export interface ChatViewProps {
   queue?: ChatQueueController;
   agents: MobileAgent[];
   mentionAgents: MobileAgent[];
+  mentionPeople?: readonly MentionPerson[];
   mentionSkills?: readonly MentionSkill[];
   mentionReferences?: readonly MentionReference[];
   projectedMessages: ChatMessage[];
@@ -250,6 +251,7 @@ export function ChatView({
   queue,
   agents: serverAgents,
   mentionAgents,
+  mentionPeople,
   mentionSkills,
   mentionReferences,
   projectedMessages,
@@ -1533,6 +1535,7 @@ export function ChatView({
                     handoffFocusVersion={handoffFocusVersion}
                     onCancelReply={cancelReply}
                     mentionAgents={mentionAgents}
+                    mentionPeople={mentionPeople}
                     mentionSkills={mentionSkills}
                     mentionReferences={mentionReferences}
                     skillPickerVersion={skillPickerVersion}

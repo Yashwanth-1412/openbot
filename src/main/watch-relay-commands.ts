@@ -7,6 +7,7 @@ import {
   type ChannelPreview,
   type ChannelSummary,
   canAdministerServer,
+  channelVisibleToPeople,
   type SidebarLayoutSnapshot,
   type SidebarPin,
   type TeamMemberSummary,
@@ -124,7 +125,10 @@ export function visibleWatchChannels(
     : api.channelHiddenAgentIds({ id: member.id, role: member.role });
   return api
     .listChannels(member.id, hidden)
-    .filter((channel) => !channel.archived && seesChannel(channel.members, hidden))
+    .filter(
+      (channel) =>
+        !channel.archived && channelVisibleToPeople(channel, member.id) && seesChannel(channel.members, hidden),
+    )
     .map((channel) =>
       withVisiblePreview(channel, hidden, (channelId, agentIds) => api.latestChannelPreview(channelId, agentIds)),
     );

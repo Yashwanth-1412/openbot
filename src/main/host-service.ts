@@ -2162,6 +2162,20 @@ export class HostService extends EventEmitter<HostEvents> {
     return { id: this.#currentAgentReaderId(), name: user.name ?? "You" };
   }
 
+  channelPeople(): Array<{ id: string; name: string }> {
+    const actor = this.channelActor();
+    const result = [{ id: actor.id, name: actor.name }];
+    try {
+      for (const member of this.#options.store.listMembers()) {
+        if (member.disabled || result.some((item) => item.id === member.id)) continue;
+        result.push({ id: member.id, name: member.name ?? member.username ?? member.email ?? member.id });
+      }
+    } catch {
+      return result;
+    }
+    return result;
+  }
+
   channelPersonAgentLevel(personId: string, agentId: string): AgentAccessLevel {
     if (!this.channelPersonIsRemote(personId)) return "manage";
     const member = this.#options.store.getMember(personId);
@@ -2195,7 +2209,14 @@ export class HostService extends EventEmitter<HostEvents> {
   }
 
   listChannels(): ChannelSummary[] {
-    return this.#options.channels?.store.list(this.channelActor().id, true) ?? [];
+    const actorId = this.channelActor().id;
+    return (
+      this.#options.channels?.store
+        .list(actorId, true)
+        .filter(
+          (channel) => channel.people === undefined || channel.people.some((person) => person.memberId === actorId),
+        ) ?? []
+    );
   }
 
   channelForThread(threadId: string): { id: string; name: string } | null {

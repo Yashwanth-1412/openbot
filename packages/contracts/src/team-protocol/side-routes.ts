@@ -4,6 +4,7 @@ import { ATTACHMENT_PREVIEW_CODEC, isAttachmentPreviewRoute } from "./attachment
 import { isChannelAttentionRoute, withChannelAttention } from "./channel-attention-v1";
 import { withChannelBrowser, withChannelDraftBrowser } from "./channel-browser-v1";
 import { withChannelDraftIsolation, withChannelIsolation } from "./channel-isolation-v1";
+import { withChannelDraftPeople, withChannelPeople } from "./channel-people-v1";
 import {
   channelPictureRoute,
   isChannelPictureRoute,
@@ -36,6 +37,7 @@ export interface TeamSideRouteOptions {
   channelIsolation?: boolean;
   channelPicture?: boolean;
   channelBrowser?: boolean;
+  channelPeople?: boolean;
   channelTaskRetry?: boolean;
   channelSeenSubtasks?: boolean;
   channelTaskWaits?: boolean;
@@ -60,7 +62,8 @@ const CHANNEL_CODEC: TeamSideRouteCodec = {
     const projected = channelRequest(path, value);
     const isolated = options?.channelIsolation ? withChannelDraftIsolation(path, projected, value) : projected;
     const pictured = options?.channelPicture ? withChannelDraftPicture(path, isolated, value) : isolated;
-    return options?.channelBrowser ? withChannelDraftBrowser(path, pictured, value) : pictured;
+    const browsed = options?.channelBrowser ? withChannelDraftBrowser(path, pictured, value) : pictured;
+    return options?.channelPeople ? withChannelDraftPeople(path, browsed, value) : browsed;
   },
   response: (path, status, value, options) => {
     const base = channelResponse(path, status, value);
@@ -82,8 +85,9 @@ const CHANNEL_CODEC: TeamSideRouteCodec = {
             ? withChannelTaskWaits(path, seen, value, options.channelTaskStarts === true)
             : seen;
     const waits = options?.channelTaskStarts && status < 400 ? withChannelTaskStarts(path, waited, value) : waited;
+    const people = options?.channelPeople && status < 400 ? withChannelPeople(path, waits, value) : waits;
     const multiSelect =
-      options?.promptMultiSelect && status < 400 ? withChannelPromptMultiSelect(path, waits, value) : waits;
+      options?.promptMultiSelect && status < 400 ? withChannelPromptMultiSelect(path, people, value) : people;
     return options?.channelAttention && status < 400 && isChannelAttentionRoute(path)
       ? withChannelAttention(path, multiSelect, value)
       : multiSelect;

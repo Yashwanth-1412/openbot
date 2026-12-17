@@ -10,6 +10,7 @@ import {
   CHANNEL_DELETE_CAPABILITY,
   CHANNEL_TASK_RETRY_CAPABILITY,
   type ClientAgentSummary,
+  channelVisibleToPeople,
   DEFAULT_PROVIDER_ACCOUNT_ID,
   decodeAgentFastModels,
   decodeAgentModelInputs,
@@ -831,7 +832,10 @@ export function agentIpcHandlers({
             : Promise.resolve([]),
       }),
       listChannels: scopedQueryHandler({
-        local: () => service.channels.store.list(host.channelActor().id, true),
+        local: () =>
+          service.channels.store
+            .list(host.channelActor().id, true)
+            .filter((channel) => channelVisibleToPeople(channel, host.channelActor().id)),
         remote: (serverId) =>
           runCauseEffect(
             remoteServers.sync.settledOrRequest(
@@ -844,7 +848,14 @@ export function agentIpcHandlers({
           ),
       }),
       readChannel: scopedHandler(parseChannelRead, {
-        local: (input) => service.channels.page(input.channelId, input.beforeSequence),
+        local: (input) => {
+          const channel = service.channels.store.exists(input.channelId)
+            ? service.channels.store.get(input.channelId)
+            : null;
+          if (!channel || !channelVisibleToPeople(channel, host.channelActor().id))
+            throw new Error(sourceText("error.backend.channelNotFound"));
+          return service.channels.page(input.channelId, input.beforeSequence);
+        },
         remote: (input, serverId) =>
           runCauseEffect(
             remoteServers.sync.settledOrRequest(

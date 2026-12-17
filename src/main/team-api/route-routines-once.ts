@@ -63,7 +63,12 @@ export async function routeRoutinesOnce(
     if (!channels || !capabilities.has(CHANNEL_CHATS_CAPABILITY))
       throw new HttpError(400, sourceText("error.team.channelsUnsupported"));
     const channelId = owner.id;
-    requireVisibleChannel(channels, channelId, canAdministerServer(member.role) ? new Set() : hiddenAgentIds);
+    requireVisibleChannel(
+      channels,
+      channelId,
+      canAdministerServer(member.role) ? new Set() : hiddenAgentIds,
+      member.id,
+    );
     if (path === ROUTINES_ONCE_ROUTES.list)
       return json(200, { routines: agents.listChannelRoutines(channelId).filter((routine) => !isReleased(routine)) });
     if (path === ROUTINES_ONCE_ROUTES.create) {

@@ -14,6 +14,7 @@ import { appendComposerDraft } from "@/features/chat/model/composer-drafts";
 import { channelTurnSummaries, type TurnStepsSummary } from "@/features/chat/model/turn-thinking";
 import { useProgressUpdates } from "@/features/chat/model/use-progress-updates";
 import { PLAN_LIMIT_RESET_FORMAT, planLimitResetDate } from "@/features/servers/model/plan-limits";
+import { useServerMembers } from "@/features/servers/model/use-server-members";
 import { useThinkingDisplayPreference } from "@/features/settings/model/chat-details";
 import { useChatPullPreference } from "@/features/settings/model/chat-swipe";
 import {
@@ -108,6 +109,18 @@ function ChannelChat({
   });
   const canCancelTasks = state.canCancelTasks;
   const memberAgentIds = useMemo(() => channel?.members.map((member) => member.agentId) ?? [], [channel?.members]);
+  const { activeMembers } = useServerMembers(serverId);
+  const mentionPeople = useMemo(
+    () =>
+      (channel?.people ?? []).map((person) => {
+        const member = activeMembers?.find((item) => item.membershipId === person.memberId);
+        return {
+          id: person.memberId,
+          name: member ? member.name || member.email || person.memberId : person.memberId,
+        };
+      }),
+    [channel?.people, activeMembers],
+  );
   const stoppedTaskCards = useMemo(
     () => (
       <ChannelStoppedTaskCards
@@ -431,6 +444,7 @@ function ChannelChat({
       target={target}
       agents={serverAgents}
       mentionAgents={members}
+      mentionPeople={mentionPeople}
       projectedMessages={shownMessages}
       referenceMessages={messages}
       ready={Boolean(page)}

@@ -2,6 +2,7 @@ import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   CHANNEL_CHATS_CAPABILITY,
   canAdministerServer,
+  channelVisibleToPeople,
   type RoutineCalendarOwner,
   withoutWorkflowBuilder,
 } from "@openbot/contracts/ipc";
@@ -62,7 +63,12 @@ export async function routeRoutineCalendar(
     channels && capabilities.has(CHANNEL_CHATS_CAPABILITY)
       ? channels.store
           .list(member.id)
-          .filter((channel) => !channel.archived && seesChannel(channel.members, channelHiddenAgentIds))
+          .filter(
+            (channel) =>
+              !channel.archived &&
+              channelVisibleToPeople(channel, member.id) &&
+              seesChannel(channel.members, channelHiddenAgentIds),
+          )
       : [];
   const owners: RoutineCalendarOwner[] = [
     ...withoutWorkflowBuilder(agents.listAgents())

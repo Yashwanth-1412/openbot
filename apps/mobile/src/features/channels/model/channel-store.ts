@@ -29,6 +29,7 @@ import {
   CHANNEL_COMPACT_AVAILABILITY_ROUTE,
   decodeChannelCompactAvailability,
 } from "@openbot/contracts/team-protocol/channel-compact-availability-v1";
+import { CHANNEL_PEOPLE_CAPABILITY } from "@openbot/contracts/team-protocol/channel-people-v1";
 import {
   CHANNEL_PICTURE_CAPABILITY,
   CHANNEL_PICTURE_ROUTES,
@@ -73,6 +74,7 @@ export interface ChannelState {
   canCancelTasks: boolean;
   canRetryTasks: boolean;
   canSetPicture: boolean;
+  canManagePeople: boolean;
   canUseContextActions: boolean;
   canUseOnceRoutines: boolean;
   canCheckCompact: boolean;
@@ -87,6 +89,7 @@ const FLAG_KEYS: readonly (keyof ChannelFlags)[] = [
   "canCancelTasks",
   "canRetryTasks",
   "canSetPicture",
+  "canManagePeople",
   "canUseContextActions",
   "canUseOnceRoutines",
   "canCheckCompact",
@@ -111,6 +114,7 @@ const EMPTY: ChannelState = {
   canCancelTasks: false,
   canRetryTasks: false,
   canSetPicture: false,
+  canManagePeople: false,
   canUseContextActions: false,
   canUseOnceRoutines: false,
   canCheckCompact: false,
@@ -268,6 +272,7 @@ export class MobileChannelStore {
       canCancelTasks: capabilities.includes(CHANNEL_TASK_CANCEL_CAPABILITY),
       canRetryTasks: capabilities.includes(CHANNEL_TASK_RETRY_CAPABILITY),
       canSetPicture: capabilities.includes(CHANNEL_PICTURE_CAPABILITY),
+      canManagePeople: capabilities.includes(CHANNEL_PEOPLE_CAPABILITY),
       canUseContextActions: capabilities.includes(CHAT_HISTORY_CAPABILITY),
       canUseOnceRoutines: capabilities.includes(ROUTINES_ONCE_CAPABILITY),
       canCheckCompact: capabilities.includes(CHANNEL_COMPACT_AVAILABILITY_CAPABILITY),
@@ -284,6 +289,7 @@ export class MobileChannelStore {
       canCancelTasks: capabilities.includes(CHANNEL_TASK_CANCEL_CAPABILITY),
       canRetryTasks: capabilities.includes(CHANNEL_TASK_RETRY_CAPABILITY),
       canSetPicture: capabilities.includes(CHANNEL_PICTURE_CAPABILITY),
+      canManagePeople: capabilities.includes(CHANNEL_PEOPLE_CAPABILITY),
       canUseContextActions: capabilities.includes(CHAT_HISTORY_CAPABILITY),
       canUseOnceRoutines: capabilities.includes(ROUTINES_ONCE_CAPABILITY),
       canCheckCompact: capabilities.includes(CHANNEL_COMPACT_AVAILABILITY_CAPABILITY),

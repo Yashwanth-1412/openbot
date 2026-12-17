@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, sep } from "node:path";
-import { chatTagReferences, leadingAddress } from "@openbot/contracts/chat-tag-references";
 import { isNarrationItemId } from "@openbot/contracts/conversation-narration";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
@@ -22,6 +21,7 @@ import {
   type ChannelMemory,
   type ChannelMessage,
   type ChannelPage,
+  type ChannelPersonMember,
   type ChannelRoutingConversationEventAction,
   type ChannelTask,
   type ChannelTaskWait,
@@ -30,6 +30,7 @@ import {
   type ConversationSnapshot,
   type CreateChannelMemoryInput,
   channelRoutingConversationEventItemType,
+  channelVisibleToPeople,
   type DeleteChannelMemoryInput,
   type DeleteChannelMessageInput,
   isContextResetMarker,
@@ -84,6 +85,7 @@ import {
   requestPerson,
 } from "./channel-management";
 import { ChannelMemoryStore } from "./channel-memory-store";
+import { channelMentionedAgents } from "./channel-mentions";
 import { CHANNEL_REPLY_ID_PREFIX, channelReplyExpectedResult, checkChannelReply, isReplyTask } from "./channel-replies";
 import { type ChannelAssignment, type ChannelContext, ChannelStore } from "./channel-store";
 import type { DeliveryContext, MailboxStore } from "./mailbox-store";
@@ -95,6 +97,7 @@ const logger = createOpenBotLogger("channel-service");
 
 export interface ChannelHooks {
   agents(): AgentSummary[];
+  people?(): readonly { id: string; name: string }[];
   generate: ChannelTextModel;
   schedule(agentId: string): void;
   awaitDrain?(agentId: string): Effect.Effect<void, ChannelOperationError> | undefined;
@@ -694,6 +697,9 @@ export class ChannelService {
         : null;
       if (!existing && command.update)
         return yield* channelFailure(new Error(sourceText("error.backend.channelNotFound")));
+      const actorIsSystem = actor.id.startsWith("agent:") || actor.id.startsWith("routine:");
+      if (existing && !actorIsSystem && !channelVisibleToPeople(existing, actor.id))
+        return yield* channelFailure(new Error(sourceText("error.backend.channelNotFound")));
       if (
         command.draft.instructions.length > INPUT_LIMITS.agentDescription &&
         command.draft.instructions !== existing?.instructions
@@ -703,7 +709,24 @@ export class ChannelService {
       for (const member of command.draft.members)
         if (!members.has(member.agentId) && !known.some((agent) => agent.id === member.agentId))
           return yield* channelFailure(new Error(sourceText("error.backend.channelMemberUnavailable")));
-      const channel = existing ?? (yield* channelSync(() => this.store.create(command.channelId, command.draft)));
+      const knownPeople = this.hooks.people?.();
+      const existingPeople = new Set(existing?.people?.map((person) => person.memberId));
+      let people: ChannelPersonMember[] | undefined = existing?.people;
+      if (command.draft.people !== undefined) {
+        const next = [...command.draft.people];
+        if (!actorIsSystem && !next.some((person) => person.memberId === actor.id)) next.push({ memberId: actor.id });
+        for (const person of next)
+          if (
+            !existingPeople.has(person.memberId) &&
+            knownPeople &&
+            !knownPeople.some((known) => known.id === person.memberId) &&
+            person.memberId !== actor.id
+          )
+            return yield* channelFailure(new Error(sourceText("error.backend.channelMemberUnavailable")));
+        people = next;
+      }
+      const draft = { ...command.draft, ...(people === undefined ? {} : { people }) };
+      const channel = existing ?? (yield* channelSync(() => this.store.create(command.channelId, draft)));
       const assigned = (yield* channelSync(() => this.store.tasks(channel.id))).filter(
         (task) =>
           task.ownerAgentId &&
@@ -726,7 +749,7 @@ export class ChannelService {
           : [];
       const result = yield* channelSync(() =>
         this.store.update(
-          { ...channel, ...command.draft },
+          { ...channel, ...draft },
           {
             messages: notes,
             tasks: [
@@ -759,6 +782,12 @@ export class ChannelService {
       return result;
     }
     const channel = yield* channelSync(() => this.store.get(command.channelId));
+    if (
+      !actor.id.startsWith("agent:") &&
+      !actor.id.startsWith("routine:") &&
+      !channelVisibleToPeople(channel, actor.id)
+    )
+      return yield* channelFailure(new Error(sourceText("error.backend.channelNotFound")));
     if (command.type === "read") {
       const result = yield* channelSync(() =>
         this.store.markRead(channel.id, actor.id, command.throughSequence, command.operationId),
@@ -839,7 +868,16 @@ export class ChannelService {
         const allTasks = yield* channelSync(() => this.store.tasks(current.id));
         const open = allTasks.filter((task) => !terminal(task));
         const eligible = this.eligibleMembers(current).filter((agentId) => !unusableBy(actor, agentId));
-        const recipients = this.#recipients(eligible, text, command.recipientAgentId);
+        const repliedAgentId = referenced?.author.kind === "agent" ? referenced.author.id : null;
+        const recipients = this.#recipients(eligible, text, command.recipientAgentId, repliedAgentId);
+        if (!recipients.length) {
+          const message = this.message(current.id, null, { kind: "member", id: actor.id, name: actor.name }, text, id);
+          message.message.replyToMessageId = command.replyToMessageId;
+          if (committed) message.message.attachments = committed.attachments;
+          const result = yield* channelSync(() => this.store.update(current, { messages: [message] }, operationId));
+          this.publish(current.id);
+          return { plain: result };
+        }
         const runningRequest = open.length === 1 && open[0]?.state === "running" ? open[0].requestMessageId : null;
         const runningRequestMessage = runningRequest
           ? yield* channelSync(() => this.store.message(current.id, runningRequest))
@@ -986,6 +1024,7 @@ export class ChannelService {
             : Effect.void,
         ),
       );
+      if ("plain" in stored && stored.plain !== undefined) return stored.plain;
       const { current, continued, affected, resumed, message, result, tasks } = stored;
       for (const item of tasks) this.#tryTasks.add(item.id);
       if (current.leadAgentId && tasks.some((item) => !item.ownerAgentId)) this.hooks.retry?.(current.leadAgentId);
@@ -1401,41 +1440,23 @@ export class ChannelService {
   namedAgents(channelId: string, text: string): string[] {
     if (!this.store.exists(channelId)) return [];
     const eligible = this.eligibleMembers(this.store.get(channelId));
-    const address = leadingAddress(text);
-    const mentions = address.mentions.map((mention) => mention.id).filter((agentId) => eligible.includes(agentId));
-    return mentions.length || address.everyone ? mentions : this.#typedAddress(eligible, text.slice(address.end));
+    return channelMentionedAgents(text, this.hooks.agents(), eligible);
   }
 
-  #recipients(eligible: readonly string[], text: string, recipientAgentId: string | null | undefined): string[] {
-    const address = leadingAddress(text);
-    const mentions = address.mentions.map((mention) => mention.id).filter((agentId) => eligible.includes(agentId));
+  #recipients(
+    eligible: readonly string[],
+    text: string,
+    recipientAgentId: string | null | undefined,
+    repliedAgentId?: string | null,
+  ): string[] {
+    const mentioned = channelMentionedAgents(text, this.hooks.agents(), eligible);
     return [
       ...new Set([
-        ...(recipientAgentId ? [recipientAgentId] : []),
-        ...(mentions.length || address.everyone ? mentions : this.#typedAddress(eligible, text.slice(address.end))),
-        ...(address.everyone ? eligible : []),
+        ...mentioned,
+        ...(recipientAgentId && eligible.includes(recipientAgentId) ? [recipientAgentId] : []),
+        ...(repliedAgentId && eligible.includes(repliedAgentId) ? [repliedAgentId] : []),
       ]),
     ];
-  }
-
-  #typedAddress(eligible: readonly string[], text: string): string[] {
-    const members = this.hooks.agents().filter((agent) => eligible.includes(agent.id) && agent.name.trim());
-    const found: string[] = [];
-    let typed = text.trimStart();
-    while (typed.startsWith("@")) {
-      const rest = typed;
-      const matches = members.filter((agent) => {
-        const name = agent.name.trim();
-        const after = rest.slice(1 + name.length);
-        return rest.slice(1, 1 + name.length).toLowerCase() === name.toLowerCase() && !/^[\p{L}\p{N}_'’-]/u.test(after);
-      });
-      const longest = Math.max(0, ...matches.map((agent) => agent.name.trim().length));
-      const named = matches.filter((agent) => agent.name.trim().length === longest);
-      if (named.length !== 1 || !named[0]) break;
-      found.push(named[0].id);
-      typed = rest.slice(1 + longest).replace(/^(?:[\s,&]|and\b)*/iu, "");
-    }
-    return found;
   }
 
   private eligibleMembers(channel: Channel): string[] {
@@ -1750,18 +1771,7 @@ export class ChannelService {
             decision = { agentId: lead.id };
           }
           const eligible = members.filter(usable);
-          const tags = chatTagReferences(task.instruction);
-          const named = [
-            ...new Set([
-              ...tags
-                .filter((reference) => reference.kind === "agent")
-                .map((reference) => reference.id)
-                .filter((agentId) => eligible.includes(agentId)),
-              ...("idle" in decision ? [...task.instruction.matchAll(/(?<=^|[\s(])@/gu)] : [])
-                .filter((match) => !tags.some((tag) => match.index >= tag.start && match.index < tag.end))
-                .flatMap((match) => this.#typedAddress(eligible, task.instruction.slice(match.index))),
-            ]),
-          ];
+          const named = channelMentionedAgents(task.instruction, this.hooks.agents(), eligible);
           const unnamedIdle = "idle" in decision && !named.length;
           if (unnamedIdle && person === null) {
             channelResult(
@@ -3074,10 +3084,45 @@ export class ChannelService {
         messages.length === 1 && only
           ? this.store.captureMessage(channel, only)
           : this.store.update(channel, { messages });
-      this.hooks.changed(channelId, written.revision, true);
+      const spawned = this.#spawnMentionedTasks(channel, messages);
+      const revision = spawned.length
+        ? this.store.update(this.store.get(channelId), { tasks: spawned }).revision
+        : written.revision;
+      if (spawned.length) this.#dispatchEvent(this.wake(channelId));
+      this.hooks.changed(channelId, revision, true);
       if (!this.#activeAssignments.has(channelId)) this.#syncQueueHolds(channelId);
     }
     return true;
+  }
+
+  #spawnMentionedTasks(channel: Channel, messages: readonly ChannelMessage[]): ChannelTask[] {
+    const spawned: ChannelTask[] = [];
+    for (const message of messages) {
+      if (message.author.kind !== "agent" || message.superseded) continue;
+      if (message.message.status !== "completed") continue;
+      const kind = message.message.itemType;
+      if (kind && kind !== "final_answer" && kind !== "agentMessage") continue;
+      const eligible = this.eligibleMembers(channel);
+      const mentioned = channelMentionedAgents(message.message.text, this.hooks.agents(), eligible).filter(
+        (agentId) => agentId !== message.author.id,
+      );
+      if (!mentioned.length) continue;
+      let depth = 0;
+      let cursor: ChannelMessage | null | undefined = message;
+      while (cursor?.taskId && depth < 12) {
+        const task = this.store.task(channel.id, cursor.taskId);
+        if (!task || task.requestMessageId === cursor.id) break;
+        depth++;
+        cursor = this.store.message(channel.id, task.requestMessageId);
+      }
+      if (depth >= 8) continue;
+      const tasks = [...this.store.tasks(channel.id), ...spawned];
+      for (const agentId of mentioned) {
+        if (tasks.some((task) => task.requestMessageId === message.id && task.ownerAgentId === agentId)) continue;
+        spawned.push(this.newTask(channel.id, message.id, message.message.text, agentId));
+      }
+    }
+    return spawned;
   }
 
   private complete(channelId: string, turnId: string, status: string): Effect.Effect<void, ChannelOperationError> {
@@ -3689,6 +3734,11 @@ export class ChannelService {
           operationId,
         ),
       );
+      const spawned = this.#spawnMentionedTasks(channel, [message]);
+      if (spawned.length) {
+        this.store.update(this.store.get(channelId), { tasks: spawned });
+        yield* this.wake(channelId);
+      }
       this.publish(channelId);
       if (parent?.state === "completed") yield* this.wake(channelId);
       return { accepted: true, instruction: "The result is in the shared chat. End your turn now with no more text." };

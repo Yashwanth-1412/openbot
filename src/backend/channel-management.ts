@@ -102,6 +102,7 @@ export function channelDraftChange(
     title: channel.title,
     instructions: channel.instructions,
     members: channel.members,
+    ...(channel.people === undefined ? {} : { people: channel.people }),
     leadAgentId: channel.leadAgentId,
   };
   if (tool === "channel_set_instructions") {

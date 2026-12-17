@@ -143,6 +143,8 @@
     "dev:all": "bun scripts/dev-services.ts all",
     "dev:slack": "bun scripts/dev-services.ts app --slack",
     "mobile": "bun run --cwd apps/mobile start",
+    "mobile:web": "bun run --cwd apps/mobile web",
+    "mobile:web:build": "bun run --cwd apps/mobile web:build",
     "mobile:go": "bun scripts/mobile-go.ts",
     "mobile:go:tunnel": "bun scripts/mobile-go.ts --tunnel",
     "mobile:android": "bun run --cwd apps/mobile android",

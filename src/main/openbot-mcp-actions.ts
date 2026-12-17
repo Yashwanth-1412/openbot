@@ -6,6 +6,7 @@ import {
   CRM_LIMITS,
   type CrmCustomer,
   type CrmCustomerPage,
+  channelVisibleToPeople,
   DASHBOARD_LIMITS,
   graphAgentIds,
   LIBRARY_FOLDER_LIMITS,
@@ -425,7 +426,7 @@ export function registerMcpActions(host: McpActionHost, { grant, sender, registe
   const requireChannel = (channelId: string, recipient?: string) => {
     check(resources.has(channelId));
     const item = agents.channels.store.get(channelId);
-    check(allowedChannel(item));
+    check(allowedChannel(item) && channelVisibleToPeople(item, sender.id));
     if (recipient) check(item.members.some((member) => member.agentId === recipient));
   };
   register("channels", "list_channels", "List shared channels and their agents.", {}, false, () =>
@@ -434,7 +435,7 @@ export function registerMcpActions(host: McpActionHost, { grant, sender, registe
       const channels = agents.channels.store.summaries(sender.id, channelIds);
       return {
         channels: channels
-          .filter(allowedChannel)
+          .filter((channel) => allowedChannel(channel) && channelVisibleToPeople(channel, sender.id))
           .map(({ id, name, title, members, leadAgentId }) => ({ id, name, title, members, leadAgentId })),
       };
     }),

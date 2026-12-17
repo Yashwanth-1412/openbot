@@ -58,7 +58,7 @@ export async function routeChatHistory(
     const channelId = stringField(body, "channelId");
     if (!channels.store.exists(channelId)) throw new HttpError(404, sourceText("error.backend.channelNotFound"));
     const admin = canAdministerServer(member.role);
-    requireVisibleChannel(channels, channelId, admin ? new Set() : hiddenAgentIds);
+    requireVisibleChannel(channels, channelId, admin ? new Set() : hiddenAgentIds, member.id);
     if (
       (path === CHAT_HISTORY_ROUTES.channelClear || path === CHAT_HISTORY_ROUTES.channelCompact) &&
       !admin &&
@@ -103,7 +103,7 @@ export async function routeChannelCompactAvailability(
   const channelId = stringField(await readJson(request), "channelId");
   if (!channels.store.exists(channelId)) throw new HttpError(404, sourceText("error.backend.channelNotFound"));
   const admin = canAdministerServer(member.role);
-  requireVisibleChannel(channels, channelId, admin ? new Set() : hiddenAgentIds);
+  requireVisibleChannel(channels, channelId, admin ? new Set() : hiddenAgentIds, member.id);
   return json(200, {
     available:
       (admin || !holdsHiddenAgent(channels, channelId, hiddenAgentIds)) && agents.channelCompactAvailable(channelId),

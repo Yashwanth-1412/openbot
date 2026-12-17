@@ -16,6 +16,7 @@ import {
   type ChannelTaskWait,
   canAdministerServer,
   channelPageTasks,
+  channelVisibleToPeople,
   isReleasedRoutineSchedule,
   parseChannelCommand,
   parseChannelRead,
@@ -104,11 +105,11 @@ export async function routeChannels(
   if (!channels || !capabilities.has(CHANNEL_CHATS_CAPABILITY))
     throw new HttpError(400, sourceText("error.team.channelsUnsupported"));
   const channelHiddenAgentIds: ReadonlySet<string> = canAdministerServer(member.role) ? new Set() : hiddenAgentIds;
-  if (image) return routeChannelImage(context, channels, channelHiddenAgentIds);
+  if (image) return routeChannelImage(context, channels, channelHiddenAgentIds, member.id);
   if (list) return json(200, visiblePeerChannels(channels, member, hiddenAgentIds));
   if (read) {
     const input = parseChannelRead(channelRequest(url.pathname, await readJson(request)));
-    requireVisibleChannel(channels, input.channelId, channelHiddenAgentIds);
+    requireVisibleChannel(channels, input.channelId, channelHiddenAgentIds, member.id);
     return json(
       200,
       channelReadPage(channels, input.channelId, input.beforeSequence, {
@@ -128,9 +129,10 @@ export async function routeChannels(
     await runCauseEffect(channels.deleteChannel(channelId(body)));
     return empty(204);
   }
-  if (settings) return routeChannelSettings(context, agents, channels, channelHiddenAgentIds);
+  if (settings) return routeChannelSettings(context, agents, channels, channelHiddenAgentIds, member.id);
   const input = parseChannelCommand(await readJson(request));
-  requireVisibleChannel(channels, input.channelId, channelHiddenAgentIds);
+  if (!(input.type === "save" && !channels.store.exists(input.channelId)))
+    requireVisibleChannel(channels, input.channelId, channelHiddenAgentIds, member.id);
   if (input.type === "archive" && !canAdministerServer(member.role))
     throw new HttpError(403, sourceText("error.team.membersCannotArchiveChannels"));
   if (input.type === "restore" && !canAdministerServer(member.role))
@@ -199,6 +201,7 @@ export function channelReadPage(
         channelHiddenAgentIds,
         capabilities.has(CHANNEL_TASK_WAITS_V2_CAPABILITY),
         taskStarts,
+        memberId,
       )
     : [];
   const starting = taskStarts
@@ -291,7 +294,7 @@ export function visiblePeerChannels(
   hiddenAgentIds: ReadonlySet<string>,
 ) {
   const hidden = channelHiddenAgentIdsOf(member, hiddenAgentIds);
-  return visibleOf(channels.store, channels.store.list(member.id, false, hidden), hidden);
+  return visibleOf(channels.store, channels.store.list(member.id, false, hidden), hidden, member.id);
 }
 
 export function visiblePeerChannelsByIds(
@@ -301,7 +304,7 @@ export function visiblePeerChannelsByIds(
   channelIds: readonly string[],
 ) {
   const hidden = channelHiddenAgentIdsOf(member, hiddenAgentIds);
-  return visibleOf(channels.store, channels.store.summaries(member.id, channelIds, hidden), hidden);
+  return visibleOf(channels.store, channels.store.summaries(member.id, channelIds, hidden), hidden, member.id);
 }
 
 function channelHiddenAgentIdsOf(
@@ -315,9 +318,13 @@ function visibleOf(
   store: ChannelService["store"],
   summaries: readonly ChannelSummary[],
   channelHiddenAgentIds: ReadonlySet<string>,
+  memberId?: string,
 ) {
   return summaries
-    .filter((channel) => seesChannel(channel.members, channelHiddenAgentIds))
+    .filter(
+      (channel) =>
+        (!memberId || channelVisibleToPeople(channel, memberId)) && seesChannel(channel.members, channelHiddenAgentIds),
+    )
     .map((channel) =>
       peerChannel(
         withVisiblePreview(channel, channelHiddenAgentIds, (channelId, agentIds) =>
@@ -348,12 +355,18 @@ function visibleWaits(
   channelHiddenAgentIds: ReadonlySet<string>,
   blockers: boolean,
   agentWorking: boolean,
+  memberId?: string,
 ): ChannelTaskWait[] {
   return waits.flatMap((wait): ChannelTaskWait[] => {
     if (hiddenAgentIds.has(wait.agentId)) return [];
     if (wait.reason === "agent-working") return agentWorking ? [wait] : [];
     if (wait.reason === "agent-busy") {
-      if (seesChannel(channels.store.get(wait.channelId).members, channelHiddenAgentIds)) return [wait];
+      const channel = channels.store.get(wait.channelId);
+      if (
+        (!memberId || channelVisibleToPeople(channel, memberId)) &&
+        seesChannel(channel.members, channelHiddenAgentIds)
+      )
+        return [wait];
       return agentWorking ? [{ taskId: wait.taskId, agentId: wait.agentId, reason: "agent-working" }] : [];
     }
     if (wait.reason === "channel-full") {
@@ -371,7 +384,12 @@ export function requireVisibleChannel(
   channels: Pick<ChannelService, "store">,
   channelId: string,
   hiddenAgentIds: ReadonlySet<string>,
+  memberId?: string,
 ): void {
+  if (!channels.store.exists(channelId)) throw new HttpError(404, sourceText("error.backend.channelNotFound"));
+  const channel = channels.store.get(channelId);
+  if (memberId && !channelVisibleToPeople(channel, memberId))
+    throw new HttpError(404, sourceText("error.backend.channelNotFound"));
   if (!channelVisible(channels, channelId, hiddenAgentIds))
     throw new HttpError(404, sourceText("error.backend.channelNotFound"));
 }
@@ -380,9 +398,13 @@ export function channelVisible(
   channels: Pick<ChannelService, "store">,
   channelId: string,
   hiddenAgentIds: ReadonlySet<string>,
+  memberId?: string,
 ): boolean {
-  if (hiddenAgentIds.size === 0 || !channels.store.exists(channelId)) return true;
-  return seesChannel(channels.store.get(channelId).members, hiddenAgentIds);
+  if (!channels.store.exists(channelId)) return true;
+  const channel = channels.store.get(channelId);
+  if (memberId && !channelVisibleToPeople(channel, memberId)) return false;
+  if (hiddenAgentIds.size === 0) return true;
+  return seesChannel(channel.members, hiddenAgentIds);
 }
 
 export function hiddenAuthor(message: ChannelMessage, hiddenAgentIds: ReadonlySet<string>): boolean {
@@ -543,10 +565,11 @@ async function routeChannelSettings(
   agents: ChannelSettingsAgents,
   channels: ChannelService,
   hiddenAgentIds: ReadonlySet<string>,
+  memberId?: string,
 ): Promise<RouteOutcome> {
   const { url, request, json, empty } = context;
   const body = await readJson(request);
-  requireVisibleChannel(channels, channelId(body), hiddenAgentIds);
+  requireVisibleChannel(channels, channelId(body), hiddenAgentIds, memberId);
   switch (url.pathname) {
     case CHANNEL_ROUTES.memories:
       return json(200, agents.listChannelMemories(channelId(body)));
@@ -600,12 +623,13 @@ async function routeChannelImage(
   context: TeamApiRequestContext,
   channels: ChannelService,
   hiddenAgentIds: ReadonlySet<string>,
+  memberId?: string,
 ): Promise<RouteOutcome> {
   const { method, url, request, response, json } = context;
   const id = url.searchParams.get("channelId") ?? "";
   if (!id || id.length > INPUT_LIMITS.identifier) throw new HttpError(400, "channelId is required.");
   if (!channels.store.exists(id)) throw new HttpError(404, sourceText("error.backend.channelNotFound"));
-  requireVisibleChannel(channels, id, hiddenAgentIds);
+  requireVisibleChannel(channels, id, hiddenAgentIds, memberId);
   if (method === "GET") {
     const file = channels.images.resolve(channels.store.get(id));
     if (!file || file.version !== url.searchParams.get("v"))

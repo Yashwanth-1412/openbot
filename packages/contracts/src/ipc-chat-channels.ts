@@ -27,6 +27,10 @@ export interface ChannelMember {
   agentId: string;
 }
 
+export interface ChannelPersonMember {
+  memberId: string;
+}
+
 export interface ChannelIcon {
   name: string;
   hue: number;
@@ -62,6 +66,7 @@ export interface ChannelDraft {
   title: string;
   instructions: string;
   members: ChannelMember[];
+  people?: ChannelPersonMember[];
   leadAgentId: string | null;
   isolated?: boolean;
   browser?: ChannelBrowser;
@@ -298,6 +303,11 @@ export function isChannelDraft(
     value.members.length <= INPUT_LIMITS.hostAgents &&
     value.members.every(isChannelMember) &&
     new Set(value.members.map((member) => member.agentId)).size === value.members.length &&
+    (value.people === undefined ||
+      (Array.isArray(value.people) &&
+        value.people.length <= INPUT_LIMITS.agents &&
+        value.people.every(isChannelPersonMember) &&
+        new Set(value.people.map((person) => person.memberId)).size === value.people.length)) &&
     (value.leadAgentId === null ||
       (isIdentifier(value.leadAgentId) && value.members.some((member) => member.agentId === value.leadAgentId))) &&
     (value.icon === undefined || value.icon === null || isChannelIcon(value.icon)) &&
@@ -328,12 +338,13 @@ export function isChannelIcon(value: unknown): value is ChannelIcon {
 }
 
 function draftFields(draft: ChannelDraft): ChannelDraft {
-  const { name, title, instructions, members, leadAgentId, isolated, browser, icon } = draft;
+  const { name, title, instructions, members, people, leadAgentId, isolated, browser, icon } = draft;
   return {
     name,
     title,
     instructions,
     members,
+    ...(people === undefined ? {} : { people }),
     leadAgentId,
     ...(isolated === undefined ? {} : { isolated }),
     ...(browser === undefined ? {} : { browser }),
@@ -343,6 +354,14 @@ function draftFields(draft: ChannelDraft): ChannelDraft {
 
 function isChannelMember(value: unknown): value is ChannelMember {
   return isDynamicRecord(value) && isIdentifier(value.agentId);
+}
+
+function isChannelPersonMember(value: unknown): value is ChannelPersonMember {
+  return isDynamicRecord(value) && isIdentifier(value.memberId) && Object.keys(value).length === 1;
+}
+
+export function channelVisibleToPeople(channel: Pick<ChannelDraft, "people">, memberId: string): boolean {
+  return channel.people === undefined || channel.people.some((person) => person.memberId === memberId);
 }
 
 function identifiers(value: unknown): value is string[] {

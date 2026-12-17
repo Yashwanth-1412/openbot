@@ -2,12 +2,21 @@
   "expo": {
     "name": "OpenBot",
     "slug": "openbot",
-    "platforms": ["ios", "android"],
+    "platforms": ["ios", "android", "web"],
     "version": "1.4.17",
     "orientation": "portrait",
     "icon": "./assets/icons/app-icon.png",
     "scheme": "openbot",
     "userInterfaceStyle": "automatic",
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "OpenBot",
+      "shortName": "OpenBot",
+      "favicon": "./assets/icons/app-icon.png",
+      "themeColor": "#CDADEC",
+      "backgroundColor": "#1a1a1a"
+    },
     "ios": {
       "bundleIdentifier": "run.openbot.mobile",
       "appleTeamId": "8A47NKRZSJ",

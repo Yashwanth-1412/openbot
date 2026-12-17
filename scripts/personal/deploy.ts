@@ -95,6 +95,9 @@ if (!flags.has("yes")) {
       `App: ${app}`,
       `Data: ${data}`,
       `Service: ${service}`,
+      flags.has("stop-official-updates")
+        ? "The official update services are stopped and masked."
+        : "Add --stop-official-updates to keep this build: it stops and masks the official update services.",
       "Run it again with --yes to continue.",
     ].join("\n"),
   );

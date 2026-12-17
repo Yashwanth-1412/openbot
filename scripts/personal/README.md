@@ -28,8 +28,12 @@ Build first, then deploy:
 
 ```bash
 bun run package:linux
-sudo bun scripts/personal/deploy.ts --yes
+sudo bun scripts/personal/deploy.ts --yes --stop-official-updates
 ```
+
+`--stop-official-updates` stops and masks `openbot-update.service` and
+`openbot-update-apply.service`, so an official update does not replace this build. To get official
+updates again: `sudo systemctl unmask openbot-update.service openbot-update-apply.service`.
 
 The deploy script stops `openbot.service`, copies the data and the old app to
 `/var/backups/openbot/`, installs the new app, and starts the service. It restores the old app

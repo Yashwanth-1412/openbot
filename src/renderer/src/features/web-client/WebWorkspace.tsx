@@ -2,6 +2,7 @@ import { isKnownAgentProvider, providerDisplayName } from "@openbot/contracts/ag
 import type { AppAppearance } from "@openbot/contracts/app-appearance";
 import type { AppLanguage } from "@openbot/contracts/app-language";
 import type { CreditMediaGenerationKind } from "@openbot/contracts/credit-media";
+import { type EmailLink, emailLinkWebOrigin } from "@openbot/contracts/email-links";
 import { HOSTED_SERVER_CONTACT_URL } from "@openbot/contracts/hosted-servers";
 import {
   type AddedAgent,
@@ -92,6 +93,7 @@ import {
   EMAIL_CAPABILITY,
   EMAIL_DOMAIN_RULES_CAPABILITY,
   EMAIL_FILES_CAPABILITY,
+  EMAIL_LINKS_CAPABILITY,
   EMAIL_MULTI_ACCOUNT_CAPABILITY,
   EMAIL_ORDER_CAPABILITY,
   EMAIL_SIGNATURE_CARDS_CAPABILITY,
@@ -285,8 +287,9 @@ import {
   Switch,
   untrack,
 } from "solid-js";
+import { writeClipboardText } from "../../clipboard";
 import { createGlobalSearchVisibility } from "../../global-search-visibility";
-import { matchesShortcut } from "../../keyboard-shortcut-preference";
+import { createShortcut } from "../../keyboard-shortcut-preference";
 import { queuedDeliveriesInOrder } from "../../queue-reconciliation";
 import { backgroundWorkKey } from "../conversation/background-work-key";
 import { dashboardModelPicker } from "../dashboard/dashboard-model-picker";
@@ -387,6 +390,7 @@ import { requestDashboardPage } from "../dashboard/dashboard-pages-store";
 import type { DashboardPort } from "../dashboard/dashboard-port";
 import { dashboardUpdatePrompt } from "../dashboard/dashboard-prompt";
 import { createEmailEnabled } from "../email/email-enabled";
+import { requestEmailThread, setEmailLinkOpener } from "../email/email-link-requests";
 import type { FilesPort } from "../files/files-port";
 import { hostSetupProviderProps } from "../onboarding/host-setup-provider-props";
 import { createRoutineTimezonePrompt } from "../schedule/routine-timezone-prompt";
@@ -448,6 +452,7 @@ import type { HostModelVisibilityCalls } from "../settings/provider-model-visibi
 import type { HostPromptCacheTtlCalls } from "../settings/provider-prompt-cache";
 import type { HostPromptSuggestionsCalls } from "../settings/provider-prompt-suggestions";
 import type { HostVoiceAudioCalls } from "../settings/provider-voice-audio";
+import { createSettingsShortcut } from "../settings/settings-shortcut";
 import { createCommunityCardVisibility } from "../sidebar/community-card";
 import { createSidebarAlertCards, SidebarAlertCards } from "../sidebar/SidebarAlertCards";
 import { ServerUpgradeOffer } from "../sidebar/server-upgrade-offer";
@@ -575,6 +580,8 @@ type WebWorkspaceProps = {
   onPluginSlugConsumed?: () => void;
   marketplaceListing?: MarketplaceListingLink | null;
   onMarketplaceListingConsumed?: () => void;
+  emailLink?: EmailLink | null;
+  onEmailLinkConsumed?: () => void;
   start?: WebAppStart | null;
   onStartConsumed?: () => void;
   billingReturn?: boolean;
@@ -1080,16 +1087,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     messageId: string;
     nonce: number;
   } | null>(null);
-  onSettled(() => {
-    const toggleSearch = (event: KeyboardEvent) => {
-      if (!matchesShortcut(event, "globalSearch")) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (!event.repeat) searchVisibility.setOpen(!searchOpen());
-    };
-    window.addEventListener("keydown", toggleSearch);
-    return () => window.removeEventListener("keydown", toggleSearch);
-  });
+  createShortcut("globalSearch", () => searchVisibility.setOpen(true));
   const searchHitThreads = new Map<string, string>();
   const searchHitKey = (agentId: string, messageId: string) => `${agentId}\n${messageId}`;
   async function searchAllMessages(query: string, cursor?: string) {
@@ -1788,6 +1786,24 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     () => props.marketplaceListing,
     (link) => {
       if (link) openMarketplace();
+    },
+  );
+  async function openLinkedEmail(link: EmailLink): Promise<void> {
+    if (!workspace.state.hosts.some((host) => host.hostId === link.serverId)) {
+      actionToast.error(t("email.link.noServer"));
+      return;
+    }
+    requestEmailThread({ serverId: link.serverId, accountId: link.accountId, messageId: link.messageId });
+    await openHostPage(link.serverId, "email", null);
+  }
+  const emailLinkFailed = () => actionToast.error(t("email.link.openFailed"));
+  onSettled(() => setEmailLinkOpener((link) => void openLinkedEmail(link).catch(emailLinkFailed)));
+  createEffect(
+    () => (workspace.state.hostsLoaded ? props.emailLink : null),
+    (link) => {
+      if (!link) return;
+      props.onEmailLinkConsumed?.();
+      void openLinkedEmail(link).catch(emailLinkFailed);
     },
   );
   const [billingOpen, setBillingOpen] = createSignal(false);
@@ -3458,25 +3474,18 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     showAgents();
     setCreating(true);
   }
+  createSettingsShortcut(openAccountSettings);
   useWorkspaceShortcuts({
-    newAgent: () => {
-      if (!createSupported()) return false;
-      startCreate();
-      return true;
-    },
+    canCreateAgent: createSupported,
+    newAgent: startCreate,
     toggleSidebar: () => {
-      if (phone()) {
-        showAgentsPage();
-        return true;
-      }
-      if (layout.sidebarClosed()) layout.expandSidebar();
+      if (phone()) showAgentsPage();
+      else if (layout.sidebarClosed()) layout.expandSidebar();
       else closeSidebar();
-      return true;
     },
     showShortcuts: () => {
       setKeyboardFocusRequest(++keyboardFocusNonce);
       openAccountSettings();
-      return true;
     },
   });
   const railPage = (): PageRailPage | null => {
@@ -3975,6 +3984,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                                 signatureCards: workspace.state.capabilities.includes(EMAIL_SIGNATURE_CARDS_CAPABILITY),
                                 domainRules: workspace.state.capabilities.includes(EMAIL_DOMAIN_RULES_CAPABILITY),
                                 bcc: workspace.state.capabilities.includes(EMAIL_BCC_CAPABILITY),
+                                links: workspace.state.capabilities.includes(EMAIL_LINKS_CAPABILITY),
                               })}
                               drafts={() => workspace.state.capabilities.includes(EMAIL_DRAFTS_CAPABILITY)}
                               templates={() => workspace.state.capabilities.includes(EMAIL_TEMPLATES_CAPABILITY)}
@@ -3988,6 +3998,11 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                               models={models}
                               sendShortcut={deviceSendShortcut()}
                               people={() => workspace.state.presence?.members ?? []}
+                              linkTarget={() => ({
+                                serverId: target().id,
+                                webOrigin: emailLinkWebOrigin(window.location.origin),
+                                copy: writeClipboardText,
+                              })}
                             />
                           </Loading>
                         </Show>
@@ -4196,6 +4211,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                                         year={entry().year}
                                         onOpen={() => entry().onOpen()}
                                         onDismiss={wrapped.dismissPromo}
+                                        onSeen={wrapped.markPromoSeen}
                                       />
                                     ),
                                   },
@@ -5028,6 +5044,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                   }
                   onRespondToApproval={view.respondToApproval}
                   onAlwaysAllowApproval={view.alwaysAllowApproval()}
+                  onAllowForRequestApproval={view.allowForRequestApproval()}
                   mediaApproval={mediaApproval}
                   agentAutoApproves={remoteAgentAdmin.autoApproves()}
                   remoteBackupModelsLoaded={remoteAgentAdmin.backupModels() !== undefined}
